@@ -153,6 +153,22 @@ def test_the_application_may_answer_or_name_the_account_for_its_own_requests(
     assert client.get("/v1/admin/overview").json() == {"admin": True}
 
 
+def test_an_in_process_request_is_authenticated_on_public_routes_too(site, hook):
+    client = site.client()
+    assert client.get("/health").status_code == 200
+
+    def refused(db, request):
+        return JSONResponse({"detail": "Not a tool route"}, status_code=403)
+
+    hook(inner_request_user=refused)
+    # Without the application saying a request is in-process, public routes
+    # stay public.
+    assert client.get("/health").status_code == 200
+    hook(is_inner_request=lambda request: True)
+    answer = client.get("/health")
+    assert (answer.status_code, answer.json()) == (403, {"detail": "Not a tool route"})
+
+
 def test_anonymous_requests_past_their_allowance_are_not_recorded(site, monkeypatch):
     monkeypatch.setattr(middleware, "ANONYMOUS_AUDIT_LIMIT", 1)
     client = site.client()

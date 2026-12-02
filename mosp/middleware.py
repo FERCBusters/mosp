@@ -124,7 +124,10 @@ async def auth_middleware(request: Request, call_next):
     It runs before ``csrf_middleware`` (``install`` declares it after), so
     request.state.user is populated when CSRF enforcement happens.
     """
-    if is_public_request(request):
+    # A public route needs no account, unless the request is an in-process one
+    # carrying its own credential: the application then decides, as on any
+    # other route, where that credential may act.
+    if is_public_request(request) and not hooks.is_inner_request(request):
         return await call_next(request)
 
     # Database and session-store work runs in the thread pool, so one slow

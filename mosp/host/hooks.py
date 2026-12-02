@@ -142,6 +142,15 @@ class NotInner:
 NOT_INNER = NotInner()
 
 
+def is_inner_request(request: Any) -> bool:
+    """Whether a request is in-process and carries its credential with it (an
+    MCP tool's, say), which no client can send (default: none is). Such a
+    request is authenticated on every route, public ones included, so
+    ``inner_request_user`` decides where it may go."""
+    hook = _hook("is_inner_request")
+    return False if hook is None else bool(hook(request))
+
+
 def inner_request_user(db: Any, request: Any) -> Any:
     """The account an in-process request acts as (an MCP tool's, say): an
     account, a refusal response, None when its credential is not current, or
