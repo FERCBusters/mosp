@@ -144,6 +144,15 @@ def test_account_and_security_addresses_use_the_helper(monkeypatch):
     account.email = "lead@example.test"
     security_notifications.enqueue(None, account, "password-changed", ip="192.0.2.1")
     assert [item["recipient"] for item in queued] == ["lead@example.test"]
+    # An account addressed by its username hears of security events at the
+    # address the application sends its other mail to.
+    addressed = SimpleNamespace(id=2, username="chief@example.test", email=None)
+    assert mailer.user_email(addressed) == "chief@example.test"
+    security_notifications.enqueue(None, addressed, "password-changed")
+    assert [item["recipient"] for item in queued] == [
+        "lead@example.test",
+        "chief@example.test",
+    ]
 
 
 def _email_checks(source: str, relative: str) -> list[str]:

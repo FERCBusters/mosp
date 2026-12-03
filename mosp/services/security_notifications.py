@@ -4,20 +4,20 @@ from sqlalchemy.dialects.postgresql import insert
 
 from mosp import host
 from mosp.core.datetime_utils import utc_now_naive as now
-from mosp.core.email_address import single_mailbox
 from mosp.host import hooks
 from mosp.host.config import settings
 from mosp.host.db import SessionLocal
 from mosp.host.models import SecurityNotification, UserLoginIP
 from mosp.security.mfa import CODE_ATTEMPTS
 from mosp.services import outbox
-from mosp.services.mailer import send_email, smtp_configured
+from mosp.services.mailer import send_email, smtp_configured, user_email
 
 
 def enqueue(db, user, event, *, ip=None, detail=None):
     """Queue the account holder's notice of ``event``; ``detail`` names what it
     concerns, such as the sign-in identity a link added."""
-    recipient = single_mailbox(user.email)
+    # The address the application emails the account at for its other mail.
+    recipient = user_email(user)
     if not smtp_configured() or not recipient:
         return
     address = ip or "Unavailable (operator action or unknown address)"

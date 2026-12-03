@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from mosp import host
 from mosp.core.datetime_utils import utc_now_naive as now
-from mosp.core.email_address import compared_mailbox
+from mosp.core.email_address import compared_mailbox, single_mailbox
 from mosp.core.valkey import get_valkey
 from mosp.host import hooks
 from mosp.host.config import settings
@@ -84,14 +84,26 @@ def limit(user):
 
 
 def claimed_elsewhere(db, user, email):
-    """Whether another account uses the address as its email or linking address."""
+    """Whether another account uses the address as its email or linking address.
+
+    An account's email is the address the application mails it at
+    (``mailer.user_email``): its email field, or an email username where the
+    field holds no address."""
     address = db.get(UserSsoEmail, email)
     other_primary = (
         db.query(User.id)
         .filter(User.id != user.id, func.lower(func.trim(User.email)) == email)
         .first()
     )
-    return bool((address and address.user_id != user.id) or other_primary)
+    other_username = any(
+        single_mailbox(other.email) is None and single_mailbox(other.username)
+        for other in db.query(User).filter(
+            User.id != user.id, func.lower(func.trim(User.username)) == email
+        )
+    )
+    return bool(
+        (address and address.user_id != user.id) or other_primary or other_username
+    )
 
 
 def available(db, user, email):

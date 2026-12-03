@@ -144,7 +144,22 @@ def test_an_address_another_account_uses_gets_the_same_answer_and_no_link(accoun
     )
     site.db.commit()
 
-    for email in ("taken@example.org", "linked@example.org"):
+    # An account without an email of its own is mailed at its email username,
+    # so that address is taken too; an email username beside an email field
+    # is not the account's address.
+    chief, spare = site.user(), site.user()
+    chief.username, chief.email = "Chief@example.org", None
+    spare.username, spare.email = "spare@example.org", "elsewhere@example.org"
+    site.db.commit()
+    assert post("request", email="spare@example.org") == (200, {"ok": True})
+    assert (
+        site.db.query(SecurityNotification)
+        .filter_by(recipient="spare@example.org")
+        .count()
+        == 1
+    )
+
+    for email in ("taken@example.org", "linked@example.org", "chief@example.org"):
         assert post("request", email=email) == (200, {"ok": True})
         assert (
             site.db.query(SecurityNotification).filter_by(recipient=email).count() == 0
