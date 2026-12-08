@@ -1,5 +1,8 @@
 """The test application's account tables, built from mosp's mixins."""
 
+from sqlalchemy import ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column
+
 from mosp.db.accounts import (
     ApiTokenMixin,
     AuditLogMixin,
@@ -76,3 +79,15 @@ class AuditLog(Base, AuditLogMixin):
 
 class ApiToken(Base, ApiTokenMixin):
     pass
+
+
+class TreeNode(Base):
+    """A tree of records, for mosp.services.hierarchy."""
+
+    __tablename__ = "tree_nodes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tree_nodes.id", ondelete="SET NULL"), nullable=True
+    )
