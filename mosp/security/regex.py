@@ -11,7 +11,7 @@ import re
 import time
 from dataclasses import dataclass
 from functools import lru_cache
-from re import _parser  # type: ignore[attr-defined]  # CPython's parser has no stub
+from re import _compiler, _parser  # type: ignore[attr-defined]  # CPython's compiler and parser have no stubs
 from typing import Any, Literal, overload
 
 import regex
@@ -34,6 +34,16 @@ _HELD_REPEAT = (
 _NESTED_REPEAT = (
     "Make an unbounded repeat inside another repeat possessive: nested repeats "
     "backtrack exponentially"
+)
+_ADJACENT_REPEAT = (
+    "Make one of two unbounded repeats that can match the same character, with "
+    "only optional items between them, possessive or bounded: the engine tries "
+    "every split of a run between them, which costs the square of its length"
+)
+# The characters probed to learn whether two one-character items can match
+# the same character: ASCII, Latin-1 and the other separators and spaces.
+_PROBES = (
+    "".join(map(chr, range(0x250))) + "\u1680\u2000\u2028\u2029\u202f\u205f\u3000\ufeff"
 )
 
 MATCH_TIMEOUT_SECONDS = 0.025
@@ -77,12 +87,46 @@ def _one_character(items):
     return op in _ONE_CHARACTER
 
 
+def _can_be_empty(op, value):
+    """Whether one parsed item can match without consuming a character."""
+    if op in _REPEATS:
+        return value[0] == 0
+    if op in (_parser.AT, _parser.ASSERT, _parser.ASSERT_NOT):
+        return True
+    if op == _parser.SUBPATTERN:
+        return all(_can_be_empty(*item) for item in value[-1])
+    return False
+
+
+def _greedy_run(op, value):
+    """The one-character item an unbounded greedy or lazy repeat runs over,
+    or None when the item is no such repeat."""
+    if op in (_parser.MAX_REPEAT, _parser.MIN_REPEAT):
+        if value[1] == _parser.MAXREPEAT and _one_character(value[2]):
+            return value[2]
+    return None
+
+
+def _overlap(state, flags, first, second):
+    """Whether two one-character items match a common probed character."""
+    matchers = [
+        _compiler.compile(_parser.SubPattern(state, list(items)), flags)
+        for items in (first, second)
+    ]
+    return any(
+        matchers[0].fullmatch(probe) and matchers[1].fullmatch(probe)
+        for probe in _PROBES
+    )
+
+
 def check_scan_pattern(pattern, flags=0):
     """Reject a code pattern whose matching memory or backtracking can grow.
 
     The pattern holds state for at most SCAN_REPEATS_HELD repetitions of
-    anything wider than one character, and an unbounded repeat inside another
-    repeat is possessive unless the outer repeat is.
+    anything wider than one character, an unbounded repeat inside another
+    repeat is possessive unless the outer repeat is, and two unbounded repeats
+    that can match the same character never stand with only optional items
+    between them (as in ``\\s*['"]?\\s*#``).
     """
     try:
         parsed = _parser.parse(pattern, flags)
@@ -90,7 +134,17 @@ def check_scan_pattern(pattern, flags=0):
         raise ValueError(f"Invalid pattern: {exc}") from exc
 
     def check(items, held, repeated):
+        # The last unbounded one-character run, while only items that can
+        # match nothing have followed it.
+        run = None
         for op, value in items:
+            body = _greedy_run(op, value)
+            if body is not None:
+                if run is not None and _overlap(state, flags, run, body):
+                    raise ValueError(_ADJACENT_REPEAT)
+                run = body
+            elif not _can_be_empty(op, value):
+                run = None
             if op in _REPEATS:
                 high, body = value[1], value[2]
                 if op == _parser.POSSESSIVE_REPEAT:
@@ -120,6 +174,7 @@ def check_scan_pattern(pattern, flags=0):
                 if value[2] is not None:
                     check(value[2], held, repeated)
 
+    state = parsed.state
     check(parsed, 1, False)
 
 

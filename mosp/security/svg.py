@@ -181,7 +181,8 @@ _ANNOTATION = scan_pattern(r"(?:data|aria)-[a-z0-9-]{1,64}")
 # Anything in CSS that could load a resource or hide such text from this check.
 _UNSAFE_CSS = scan_pattern(
     r"\\|<|@import|expression\s*\(|javascript:|behavior\s*:|-moz-binding"
-    r"|url\s*\((?!\s*['\"]?\s*#)",
+    r"|image-set\s*\(|src\s*\("
+    r"|url\s*\((?!\s*+(?:['\"]\s*+)?#)",
     re.IGNORECASE,
 )
 # A same-document reference: "#" and an XML name.

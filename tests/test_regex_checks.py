@@ -25,6 +25,13 @@ from mosp.security import regex as rx
         r"(?:[ab]+)",
         r"(?:ab|cd)e",
         r"(?:ab){2}(?:cd){3}",
+        # Adjacent runs that cannot share a character, or that a required
+        # item separates, or one of which is possessive.
+        r"\s*+['\"]?\s*#",
+        r"\d+\.\d*",
+        r"[a-z]*[0-9]*",
+        r"\s*,\s*",
+        r"url\s*\((?!\s*+(?:['\"]\s*+)?#)",
     ],
 )
 def test_code_patterns_that_hold_bounded_state_compile(pattern):
@@ -45,12 +52,40 @@ def test_code_patterns_that_hold_bounded_state_compile(pattern):
         (r"(a)?(?(1)(?:ab)+|c)", "possessively"),
         (r"(a)?(?(1)c|(?:ab)+)", "possessively"),
         (r"(?:(?:ab)+)++", "possessively"),
+        # Adjacent unbounded runs over shared characters: quadratic splits.
+        (r"\s*['\"]?\s*#", "square of its length"),
+        (r"url\s*\((?!\s*['\"]?\s*#)", "square of its length"),
+        (r"\d+\.?\d*x", "square of its length"),
+        (r"a*a*", "square of its length"),
+        (r"[a-z]*(?:-)?\w+", "square of its length"),
+        (r".*\b.*", "square of its length"),
         (r"(", "Invalid pattern"),
     ],
 )
 def test_code_patterns_whose_state_grows_are_refused(pattern, problem):
     with pytest.raises(ValueError, match=re.escape(problem)):
         rx.check_scan_pattern(pattern)
+
+
+def test_the_adjacent_run_check_catches_the_pattern_that_was_quadratic():
+    """The SVG sanitiser's CSS check once held two \\s* runs with only an
+    optional quote between them; on a long run of spaces it took the square of
+    the run's length. The check now refuses that shape, and the pattern that
+    replaced it stays linear at the sanitiser's largest accepted size."""
+    import time
+
+    with pytest.raises(ValueError, match="square of its length"):
+        rx.check_scan_pattern(r"url\s*\((?!\s*['\"]?\s*#)", re.IGNORECASE)
+    from mosp.security.svg import _UNSAFE_CSS
+
+    text = "url(" + " " * 3_000_000
+    start = time.perf_counter()
+    assert _UNSAFE_CSS.search(text)
+    assert time.perf_counter() - start < 1.0
+    for unsafe in ("image-set('x.png' 1x)", "src('x')", "url( ' x')", "url(x)"):
+        assert _UNSAFE_CSS.search(unsafe), unsafe
+    for safe in ("url(#m)", "url( '#m')", 'url(" #m")', "url(  #m)"):
+        assert not _UNSAFE_CSS.search(safe), safe
 
 
 def test_a_timed_pattern_compiles_with_the_regex_package():
