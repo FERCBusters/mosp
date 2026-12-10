@@ -10,12 +10,10 @@ import unicodedata
 
 from mosp.security.encoding import digest
 
-__all__ = ["login_key", "login_name", "printable_name"]
+__all__ = ["DEFAULT_IGNORABLE", "login_key", "login_name", "printable_name"]
 
-# Unicode Default_Ignorable_Code_Point ranges, plus the object replacement
-# character that RFC 4518 also maps to nothing. Directories ignore these when
-# they compare names, so they never distinguish one username from another.
-_IGNORABLE = (
+# Unicode Default_Ignorable_Code_Point (DerivedCoreProperties), as ranges.
+DEFAULT_IGNORABLE = (
     (0x00AD, 0x00AD),
     (0x034F, 0x034F),
     (0x061C, 0x061C),
@@ -30,11 +28,14 @@ _IGNORABLE = (
     (0xFEFF, 0xFEFF),
     (0xFFA0, 0xFFA0),
     (0xFFF0, 0xFFF8),
-    (0xFFFC, 0xFFFC),
     (0x1BCA0, 0x1BCA3),
     (0x1D173, 0x1D17A),
     (0xE0000, 0xE0FFF),
 )
+# Those, and the object replacement character that RFC 4518 also maps to
+# nothing. Directories ignore these when they compare names, so they never
+# distinguish one username from another.
+_IGNORABLE = (*DEFAULT_IGNORABLE, (0xFFFC, 0xFFFC))
 
 
 def _ignorable(character: str) -> bool:

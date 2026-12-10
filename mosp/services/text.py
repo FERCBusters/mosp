@@ -1,4 +1,4 @@
-"""Plain-text request values, trimmed and length-checked."""
+"""Request values, trimmed and length-checked."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import uuid
 
 from mosp.core.email_address import single_mailbox
 from mosp.core.identifiers import try_uuid
+from mosp.security.rich_text import sanitize_rich_text_html
 from mosp.services.errors import DomainError
 
 
@@ -30,6 +31,21 @@ def clean_text(
     if len(value) > max_len:
         raise DomainError(status_code=400, detail=f"{label} is too long")
     return value
+
+
+def clean_rich_text(raw: str | None, *, max_len: int, label: str) -> str:
+    """Trim, length-check and allowlist-sanitise a rich-text HTML field.
+
+    The UI renders these fields as HTML. The backend is the authoritative
+    sanitiser (the browser's is defence in depth), so every stored rich-text
+    value passes through the allowlist here. Sanitising can lengthen a value
+    by escaping it, so the limit holds before and after.
+    """
+    value = clean_text(raw, max_len=max_len, label=label)
+    cleaned = sanitize_rich_text_html(value)
+    if len(cleaned) > max_len:
+        raise DomainError(status_code=400, detail=f"{label} is too long")
+    return cleaned
 
 
 def clean_email(

@@ -22,6 +22,13 @@ from mosp.host import hooks
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
+def missing_permission(*codes: str) -> str:
+    """How a refusal names the permissions a caller lacks, any one of which
+    would do: "events.read permission required", "risk.read or risk.manage
+    permission required"."""
+    return f"{' or '.join(codes)} permission required"
+
+
 def _methods(routes: Mapping[str, Iterable[str]]) -> dict[str, tuple[str, ...]]:
     return {method.upper(): tuple(paths) for method, paths in routes.items()}
 
@@ -93,7 +100,7 @@ class PrefixRule:
     message: str | None = None
 
     def refusal(self) -> str:
-        return self.message or f"{' or '.join(self.permissions)} permission required"
+        return self.message or missing_permission(*self.permissions)
 
 
 @dataclass(frozen=True, eq=False)

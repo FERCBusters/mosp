@@ -7,7 +7,7 @@ explicitly require them.
 """
 
 from calendar import monthrange
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 
 def utc_now_naive() -> datetime:
@@ -71,8 +71,9 @@ def add_months(d: date, months: int) -> date:
     return date(year, month, day)
 
 
-def iso_or_none(value: date | datetime | None) -> str | None:
-    """A date or time as the API serialises it; nothing for a missing one."""
+def iso_or_none(value: date | datetime | time | None) -> str | None:
+    """A date, time or time of day as the API serialises it; nothing for a
+    missing one."""
     return value.isoformat() if value else None
 
 

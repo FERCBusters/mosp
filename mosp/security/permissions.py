@@ -17,7 +17,9 @@ from mosp.security.roles import (
     compute_effective_role,
     is_active_user,
 )
+from mosp.security.route_policy import missing_permission
 from mosp.security.sessions import update_session_authz
+from mosp.services.errors import DomainError
 
 
 def with_implied_permissions(codes) -> set[str]:
@@ -211,6 +213,12 @@ def has_permission(db: Session, user: User | None, code: str) -> bool:
 def has_any_permission(db: Session, user: User | None, *codes: str) -> bool:
     """Whether an active user holds at least one of ``codes`` (admins hold all)."""
     return any(has_permission(db, user, code) for code in codes)
+
+
+def permission_refused(*codes: str) -> DomainError:
+    """The refusal for a caller who holds none of ``codes``, worded as the
+    route policy words its own: "events.read permission required"."""
+    return DomainError(403, missing_permission(*codes))
 
 
 def normalize_permission_codes(codes: list[str] | None) -> list[str]:

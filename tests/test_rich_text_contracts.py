@@ -1,10 +1,19 @@
-"""Authoritative stored rich-text sanitisation: preserve formatting, remove executable markup."""
+"""Authoritative stored rich-text sanitisation: preserve formatting, remove executable markup.
 
+mosp.services.text.clean_rich_text is how a request's rich text is kept:
+trimmed, bounded and sanitised. The sweep below refuses the sanitiser called
+anywhere else in mosp, and proves it would catch a call.
+"""
+
+import ast
 from html.parser import HTMLParser
 
 import pytest
 
 from mosp.security.rich_text import plain_text_html, sanitize_rich_text_html
+from mosp.services.errors import DomainError
+from mosp.services.text import clean_rich_text
+from tests.source_tree import SOURCES, name_in
 
 
 class Tags(HTMLParser):
@@ -128,3 +137,60 @@ def test_plain_text_becomes_rich_text_the_sanitiser_keeps_unchanged():
     assert sanitize_rich_text_html(html) == html
     assert plain_text_html("") == ""
     assert plain_text_html("###### Six") == "<h6>Six</h6>"
+
+
+# -- rich text a request supplies ---------------------------------------------
+
+
+def test_rich_text_is_sanitised_and_bounded_before_and_after():
+    assert clean_rich_text(
+        "  <p>a</p><script>x</script> ", max_len=100, label="notes"
+    ) == ("<p>a</p>x")
+    assert clean_rich_text(None, max_len=10, label="notes") == ""
+    # Escaping lengthens "&" to "&amp;", past the limit the value met as sent.
+    for value, limit in (("x" * 11, 10), ("<p>a & b</p>", 12)):
+        with pytest.raises(DomainError) as refused:
+            clean_rich_text(value, max_len=limit, label="notes")
+        assert (refused.value.status_code, refused.value.detail) == (
+            400,
+            "notes is too long",
+        )
+
+
+def _sanitises(source: str) -> list[int]:
+    return sorted(
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and (
+            (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "sanitize_rich_text_html"
+            )
+            or (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "sanitize_rich_text_html"
+            )
+        )
+    )
+
+
+def test_rich_text_is_sanitised_only_through_the_shared_helper():
+    found = {
+        str(name_in(path, SOURCES))
+        for path in sorted(SOURCES.rglob("*.py"))
+        if _sanitises(path.read_text(encoding="utf-8"))
+    }
+    assert found == {"services/text.py"}
+
+
+def test_the_sweep_finds_the_sanitiser_called_by_hand():
+    source = """
+from mosp.security import rich_text
+
+
+def save(payload):
+    body = sanitize_rich_text_html(payload.body)
+    notes = rich_text.sanitize_rich_text_html(payload.notes)
+"""
+    assert _sanitises(source) == [6, 7]

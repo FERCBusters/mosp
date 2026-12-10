@@ -5,6 +5,7 @@ import socket
 import ssl
 import time
 from datetime import date, datetime, timedelta, timezone
+from datetime import time as time_of_day
 
 import httpx2 as httpx
 import pytest
@@ -59,6 +60,12 @@ def test_months_move_by_calendar_months_clamped_to_the_month_end(start, months, 
 
 def test_times_are_serialised_as_the_api_writes_them():
     assert dt.iso_or_none(date(2026, 1, 2)) == "2026-01-02"
+    assert dt.iso_or_none(datetime(2026, 1, 2, 3, 4, 5, 120000)) == (
+        "2026-01-02T03:04:05.120000"
+    )
+    # A time of day, midnight included: a time is never false.
+    assert dt.iso_or_none(time_of_day(9, 30)) == "09:30:00"
+    assert dt.iso_or_none(time_of_day(0, 0)) == "00:00:00"
     assert dt.iso_or_none(None) is None
     assert dt.iso_utc(datetime(2026, 1, 2, 3, 4)) == "2026-01-02T03:04:00Z"
     assert dt.iso_utc(None) is None

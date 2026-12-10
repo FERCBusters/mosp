@@ -56,6 +56,7 @@ from mosp.security.route_policy import (
     is_permission_checked_write,
     is_public_request,
     is_self_service_write,
+    missing_permission,
     policy,
     policy_path,
     prefix_rule,
@@ -210,7 +211,7 @@ def _write_refusal(db, request: Request, user, effective_role) -> JSONResponse |
     if code := gated_write_permission(request):
         if has_permission(db, user, code):
             return None
-        return JSONResponse({"detail": f"{code} permission required"}, status_code=403)
+        return JSONResponse({"detail": missing_permission(code)}, status_code=403)
     if rule := prefix_rule(path):
         if any(has_permission(db, user, code) for code in rule.permissions):
             return None
