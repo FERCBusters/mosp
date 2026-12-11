@@ -15,8 +15,9 @@ from mosp.services.errors import DomainError
 from tests.source_tree import SOURCES, name_in
 
 # Versions compared for other reasons: a pending second factor's enrolment
-# against the account's factor version.
-NOT_AN_EDIT = {("security/mfa.py", "pending")}
+# against the account's factor version, and the cached feature state against
+# the stored configuration's version.
+NOT_AN_EDIT = {("security/mfa.py", "pending"), ("services/features.py", "state")}
 
 
 def test_a_stale_version_is_refused():

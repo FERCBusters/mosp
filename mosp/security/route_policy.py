@@ -206,9 +206,10 @@ MOSP_POLICY = RoutePolicy(
             ),
         )
     ),
-    # Issuing and revoking API tokens (mosp.api.routes.api_tokens), in
-    # whichever application serves those routes.
-    admin_prefixes=("/v1/admin/api-tokens",),
+    # Issuing and revoking API tokens (mosp.api.routes.api_tokens), and the
+    # installation's feature settings (mosp.api.routes.features), in whichever
+    # application serves those routes.
+    admin_prefixes=("/v1/admin/api-tokens", "/v1/admin/features"),
     unaudited_public_reads=frozenset({"/v1/auth/methods"}),
 )
 

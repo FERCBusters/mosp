@@ -8,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from mosp import middleware
 from mosp.api.errors import domain_error_response, validation_error_response
 from mosp.api.guards import guard_with, permission_guard
-from mosp.api.routes import account, api_tokens, auth, mfa, sso_emails
+from mosp.api.routes import account, api_tokens, auth, features, mfa, sso_emails
 from mosp.api.routing import Router
 from mosp.realtime import sockets
 from mosp.security.auth import require_admin
@@ -100,6 +100,21 @@ def current_audit(user=Depends(require_audit_sight)):
     return {"viewer": user.username}
 
 
+@own.get("/v1/ledgers/export")
+def export_ledgers(archived: str = ""):
+    return {"exported": True}
+
+
+@own.get("/v1/shared/ledgers/{token}")
+def shared_ledger(token: str):
+    return {"shared": token}
+
+
+@own.get("/v1/records/{kind}/{record_id}")
+def record(kind: str, record_id: int):
+    return {"kind": kind, "record": record_id}
+
+
 @own.websocket("/ws/notifications")
 async def notifications(websocket: WebSocket):
     await sockets.serve(websocket)
@@ -123,6 +138,7 @@ for router in (
     account.router,
     api_tokens.router,
     auth.router,
+    features.router,
     mfa.router,
     sso_emails.router,
     own,

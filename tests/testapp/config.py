@@ -8,6 +8,12 @@ from mosp.config import MospSettings
 class Settings(MospSettings):
     model_config = SettingsConfigDict(env_prefix="TESTAPP_", case_sensitive=False)
 
+    # The deployment's ceiling on each installation feature (tests/testapp/hooks).
+    feature_ledgers: bool = True
+    feature_ledger_exports: bool = True
+    feature_ledger_archive: bool = True
+    feature_audits: bool = True
+
 
 settings = Settings(
     public_base_url="https://app.example",

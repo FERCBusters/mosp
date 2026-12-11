@@ -111,14 +111,20 @@ async def _strict_json(request: Request):
 
 class DomainRoute(APIRoute):
     """Every route's error contract and strict body parsing, with the
-    application's per-route dependencies (``hooks.route_dependencies``), so
-    routers mounted on their own in adapter tests behave as in the app."""
+    application's per-route dependencies (``hooks.route_dependencies``) and,
+    where it declares features (``hooks.features``), their check, so routers
+    mounted on their own in adapter tests behave as in the app."""
 
     def __init__(self, *args, **kwargs):
         from fastapi import Depends
 
         dependencies = list(kwargs.pop("dependencies", None) or ())
-        for required in hooks.route_dependencies():
+        required_everywhere = list(hooks.route_dependencies())
+        if hooks.features() is not None:
+            from mosp.api.features import enforce_features
+
+            required_everywhere.append(enforce_features)
+        for required in required_everywhere:
             if not any(dep.dependency is required for dep in dependencies):
                 dependencies.append(Depends(required))
         super().__init__(*args, dependencies=dependencies, **kwargs)

@@ -45,10 +45,17 @@ def sign_in_methods() -> dict[str, Any]:
 
 
 def route_dependencies() -> tuple[Any, ...]:
-    """Dependencies every route of the application runs, such as its feature
-    switches (default: none)."""
+    """Dependencies every route of the application runs (default: none)."""
     hook = _hook("route_dependencies")
     return () if hook is None else tuple(hook())
+
+
+def features() -> Any:
+    """The application's installation features
+    (``mosp.services.features.FeatureCatalogue``; default: none). Declaring
+    them adds the feature check to every route."""
+    hook = _hook("features")
+    return None if hook is None else hook()
 
 
 def security_notice(event: str) -> tuple[str, str] | None:
