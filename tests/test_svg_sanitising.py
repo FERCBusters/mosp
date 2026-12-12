@@ -4,6 +4,7 @@ loads or links elsewhere goes."""
 import pytest
 
 from mosp.security.svg import SvgError, sanitise_svg
+from mosp.security.xml import MAX_ELEMENT_DEPTH
 
 OPEN = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
 
@@ -97,6 +98,25 @@ def test_text_keeps_its_order_around_dropped_children():
 def test_anything_but_an_svg_document_is_refused(document, refusal):
     with pytest.raises(SvgError, match=refusal):
         sanitise_svg(document)
+
+
+def test_a_drawing_nested_to_the_depth_bound_is_rebuilt_and_a_deeper_one_refused():
+    # The sanitiser walks the tree recursively, and is called from request
+    # handlers whose own frames already count against the recursion limit.
+    def drawing(depth):
+        return OPEN + "<g>" * (depth - 1) + "</g>" * (depth - 1) + "</svg>"
+
+    def call_from_depth(frames, document):
+        if frames:
+            return call_from_depth(frames - 1, document)
+        return sanitise_svg(document)
+
+    deepest = call_from_depth(200, drawing(MAX_ELEMENT_DEPTH))
+    assert deepest.count("<g") == MAX_ELEMENT_DEPTH - 1
+    # Once an interpreter error, which callers did not expect: now a refusal.
+    for depth in (MAX_ELEMENT_DEPTH + 1, 500, 100_000):
+        with pytest.raises(SvgError, match="not well-formed"):
+            sanitise_svg(drawing(depth), max_bytes=4 * 1024 * 1024)
 
 
 def test_the_size_bound_is_the_callers():

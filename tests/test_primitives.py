@@ -90,6 +90,23 @@ def test_cookie_names_outside_printable_ascii_are_dropped():
     assert scope["headers"] == [(b"cookie", b"a=1; b=2")]
 
 
+def test_a_tab_around_a_cookie_name_drops_the_cookie():
+    from starlette.requests import cookie_parser
+
+    # The framework strips a tab from a name as it strips 0xA0, so the padded
+    # name would be read as the session cookie itself.
+    assert cookie_parser("\t__Host-testapp_session=x") == {
+        "__Host-testapp_session": "x"
+    }
+    scope = {
+        "headers": [
+            (b"cookie", b"a=1;\t__Host-testapp_session=x; b=2; c\t=3;  d=4"),
+        ]
+    }
+    screen_cookies(scope)
+    assert scope["headers"] == [(b"cookie", b"a=1; b=2;  d=4")]
+
+
 def test_xml_with_entities_is_refused():
     with pytest.raises(Exception):
         parse_untrusted_xml(b'<!DOCTYPE a [<!ENTITY e "x">]><a>&e;</a>')

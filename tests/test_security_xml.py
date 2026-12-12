@@ -13,7 +13,11 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from mosp.security.xml import MAX_NAMESPACE_NAME, parse_untrusted_xml
+from mosp.security.xml import (
+    MAX_ELEMENT_DEPTH,
+    MAX_NAMESPACE_NAME,
+    parse_untrusted_xml,
+)
 from tests.source_tree import SOURCES, name_in
 
 APP = SOURCES
@@ -306,6 +310,47 @@ def test_strict_parsing_refuses_declarations_and_instructions(document, refusal)
         parse_untrusted_xml(document, strict=True)
     root = parse_untrusted_xml('<?xml version="1.0"?><svg/>', strict=True)
     assert root.tag == "svg"
+
+
+def _nested(depth: int, tag: str = "g") -> str:
+    return f"<{tag}>" * depth + f"</{tag}>" * depth
+
+
+def test_a_document_nested_past_the_depth_bound_is_refused_before_a_tree_is_built(
+    monkeypatch,
+):
+    deepest = _nested(MAX_ELEMENT_DEPTH)
+    assert _shape(parse_untrusted_xml(deepest)) == _shape(ET.fromstring(deepest))
+    # Depth is counted down again as elements close: many siblings at the
+    # deepest level, and many deep branches side by side, are accepted.
+    wide = (
+        "<a>" * (MAX_ELEMENT_DEPTH - 1)
+        + "<b/>" * 1000
+        + "</a>" * (MAX_ELEMENT_DEPTH - 1)
+    )
+    assert parse_untrusted_xml(wide).tag == "a"
+    branches = "<a>" + _nested(MAX_ELEMENT_DEPTH - 1) * 100 + "</a>"
+    assert parse_untrusted_xml(branches).tag == "a"
+
+    from mosp.security import xml
+
+    def unreachable(*args, **kwargs):
+        raise AssertionError("built a tree for a document nested too deeply")
+
+    monkeypatch.setattr(xml.ET, "fromstring", unreachable)
+    # The costliest shape within the size bound nests hundreds of thousands of
+    # elements; it is refused at the first element past the bound.
+    deepest_within_size = _nested(xml.MAX_DOCUMENT_BYTES // 7)
+    for document in (
+        _nested(MAX_ELEMENT_DEPTH + 1),
+        "<a>" + _nested(MAX_ELEMENT_DEPTH) + "</a>",
+        deepest_within_size,
+        _nested(MAX_ELEMENT_DEPTH + 1).encode("utf-16"),
+    ):
+        with pytest.raises(
+            ET.ParseError, match="^XML documents nested over 128 elements deep"
+        ):
+            parse_untrusted_xml(document)
 
 
 def test_a_caller_may_set_its_own_size_bound():

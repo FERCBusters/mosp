@@ -41,8 +41,8 @@ def target_traverses(scope) -> bool:
 
 def _named_plainly(pair: bytes) -> bool:
     name = pair.split(b"=", 1)[0]
-    # Printable ASCII, with the spaces and tabs allowed around a name.
-    return all(0x20 <= byte <= 0x7E or byte == 0x09 for byte in name)
+    # Printable ASCII, with the spaces a browser writes after each ";".
+    return all(0x20 <= byte <= 0x7E for byte in name)
 
 
 def screen_cookies(scope) -> None:
@@ -50,13 +50,14 @@ def screen_cookies(scope) -> None:
 
     A cookie name is an ASCII token. The framework reads the Cookie header as
     Latin-1 text and strips each name of everything Python counts as white
-    space, which includes the bytes 0x85 and 0xA0 and some control
+    space, which includes the tab, the bytes 0x85 and 0xA0 and other control
     characters. A cookie named with one of those before or after
     ``__Host-<name>_session`` would so be read as the application's own session cookie,
     although a browser applies the ``__Host-`` rule, which keeps a site on a
     sibling subdomain from setting that cookie, only to the exact name. Such
     pairs are removed from the header before anything reads it, for HTTP
-    requests and WebSockets alike.
+    requests and WebSockets alike. Browsers separate cookies with "; " and
+    send no tab in a name, so only spaces are kept around one.
     """
     headers = scope.get("headers") or []
     if any(key.lower() == b"cookie" for key, _ in headers):

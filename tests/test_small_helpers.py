@@ -159,6 +159,57 @@ def test_spreadsheet_cells_never_begin_a_formula(value, cell):
     assert spreadsheet_cell(value) == cell
 
 
+@pytest.mark.parametrize(
+    "value,cell",
+    [
+        # Characters skipped at a cell's start begin no cell of their own.
+        ("a \v=b", "a \v=b"),
+        ("a\x00﻿=b", "a\x00﻿=b"),
+        # A run holding a separator anywhere guards what follows it once.
+        ("a; ;\v=b", "a; ;\v'=b"),
+        ("a \n=b;=c", "a \n'=b;'=c"),
+        ("a;;", "a;;"),
+        ("\n=b", "'\n'=b"),
+    ],
+)
+def test_a_run_of_separators_and_skipped_characters_is_read_as_one(value, cell):
+    assert spreadsheet_cell(value) == cell
+
+
+def test_spreadsheet_cells_are_guarded_as_the_separator_rule_reads_them():
+    # The rule as first written: a separator, then only skipped characters,
+    # before a formula's first character. It read each run again from every
+    # character within it; the guard reads each run once and changes the
+    # same places.
+    import random
+    import re
+
+    rule = re.compile(r"([;\t\r\n][ \t\r\n\v\f\x00﻿]*+)(?=[=+\-@])")
+    alphabet = ";\t\r\n \v\f\x00﻿=+-@a'"
+    pick = random.Random(7)
+    for _ in range(20_000):
+        value = "".join(pick.choice(alphabet) for _ in range(pick.randint(0, 12)))
+        ruled = rule.sub(r"\1'", value)
+        if ruled.lstrip(" \t\r\n\v\f\x00﻿").startswith(
+            ("=", "+", "-", "@")
+        ) or ruled.startswith(("\t", "\r", "\n")):
+            ruled = "'" + ruled
+        assert spreadsheet_cell(value) == ruled, repr(value)
+
+
+def test_a_long_run_of_separators_costs_its_length():
+    import time
+
+    # The costliest shape: a run of separators and skipped characters that no
+    # formula follows, which a rule read from every character of the run
+    # takes quadratic time over (seconds at 40,000 characters, hours at a
+    # few megabytes).
+    for run in (";" + "\n" * 4_000_000 + "x", "\t" * 4_000_000, " ;" * 2_000_000):
+        started = time.perf_counter()
+        assert spreadsheet_cell(run) in (run, "'" + run)
+        assert time.perf_counter() - started < 1.0
+
+
 # -- provider logs ----------------------------------------------------------
 
 

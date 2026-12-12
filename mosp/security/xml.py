@@ -17,7 +17,8 @@ long name and uses it on many short element or attribute names costs the
 product of the two. The namespaces these documents use are short, so a
 document declaring a longer name is refused as well. Within those rules a tree
 still costs many times its text, so documents are also bounded in size before
-parsing.
+parsing, and in how deeply their elements nest, which bounds every walk of the
+tree.
 """
 
 from xml.etree import ElementTree as ET
@@ -38,6 +39,12 @@ MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
 # is held in, and any element can declare another namespace, so this bound and
 # the document bound together are what keep that product within the budget.
 MAX_NAMESPACE_NAME = 96
+# Feeds and drawings nest a few dozen elements at most. Code that reads a tree
+# may walk it recursively, as the SVG sanitiser does, and each level of such a
+# walk takes a few of the interpreter's frames; a document nested deeper than
+# this is refused before a tree is built, so no walk reaches the interpreter's
+# recursion limit.
+MAX_ELEMENT_DEPTH = 128
 
 
 def _refuse_internal_subset(
@@ -107,7 +114,24 @@ def parse_untrusted_xml(
     )
     if strict:
         screen.ProcessingInstructionHandler = _refuse_processing_instruction
-    screen.StartElementHandler = _refuse_long_namespace_names
+    depth = 0
+
+    def start(name: str, attributes: dict[str, str]) -> None:
+        nonlocal depth
+        depth += 1
+        if depth > MAX_ELEMENT_DEPTH:
+            raise ET.ParseError(
+                f"XML documents nested over {MAX_ELEMENT_DEPTH} elements deep are"
+                " refused"
+            )
+        _refuse_long_namespace_names(name, attributes)
+
+    def end(name: str) -> None:
+        nonlocal depth
+        depth -= 1
+
+    screen.StartElementHandler = start
+    screen.EndElementHandler = end
     try:
         screen.Parse(data, True)
     except expat.ExpatError as exc:

@@ -227,6 +227,8 @@ def _append_text(element: ET.Element, text: str | None) -> None:
         element.text = (element.text or "") + text
 
 
+# _copy and _copy_children call each other once for each level of the tree,
+# which parse_untrusted_xml refuses beyond MAX_ELEMENT_DEPTH levels.
 def _copy_children(source: ET.Element, element: ET.Element) -> None:
     for child in source:
         for kept in _copy(child):
