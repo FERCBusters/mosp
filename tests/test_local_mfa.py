@@ -8,6 +8,8 @@ import hashlib
 import json
 import os
 import struct
+import threading
+import time
 import unittest
 import uuid
 from datetime import timedelta
@@ -239,6 +241,78 @@ class LocalMfaTests(unittest.TestCase):
         )
         self.assertEqual(outcome(self.post("finish")), self.signed_in())
         self.assertEqual(self.client.get("/protected").json(), {"authenticated": True})
+
+    def overlapped(self, module, name, path, data=None):
+        """Send one ceremony step twice with the same challenge, as from two
+        tabs: the second request starts while the first is paused at
+        ``module.name``, after mfa.pending has locked the account and the
+        challenge, and the first goes on once the second waits for a lock (or,
+        were nothing locked, has finished). Returns both outcomes."""
+        tab = TestClient(
+            self.app,
+            base_url="https://app.example",
+            headers={"Origin": "https://app.example"},
+        )
+        tab.cookies.set(
+            mfa.cookie_name(),
+            self.client.cookies.get(mfa.cookie_name()),
+            domain="app.example",
+            path="/",
+        )
+        original, state = getattr(module, name), {}
+
+        def second():
+            state["second"] = outcome(tab.post("/v1/auth/mfa/" + path, json=data or {}))
+
+        def paused(*args, **kwargs):
+            if "thread" not in state:
+                state["thread"] = threading.Thread(target=second)
+                state["thread"].start()
+                deadline = time.monotonic() + 5
+                with self.Session() as observer:
+                    while state["thread"].is_alive() and time.monotonic() < deadline:
+                        waiting = observer.execute(
+                            text(
+                                "SELECT count(*) FROM pg_stat_activity WHERE"
+                                " wait_event_type = 'Lock'"
+                                " AND datname = current_database()"
+                            )
+                        ).scalar()
+                        observer.rollback()
+                        if waiting:
+                            break
+                        time.sleep(0.02)
+            return original(*args, **kwargs)
+
+        with patch.object(module, name, paused):
+            first = outcome(self.post(path, data))
+        state["thread"].join(timeout=10)
+        return first, state["second"]
+
+    def test_a_code_and_a_verified_challenge_are_each_used_once(self):
+        """Two tabs sending the same code, then finishing the same verified
+        challenge, at the same moment get one verification and one session:
+        the account's row lock makes the second request see the first's
+        work."""
+        self.enrol()
+        self.client.cookies.clear()
+        self.login()
+        self.allow_next_totp()
+        code = {"code": pyotp.TOTP(self.secret).now()}
+        self.assertEqual(
+            self.overlapped(mfa, "limit", "verify-code", code),
+            (ACCEPTED, (400, {"detail": "Start a second-factor verification first"})),
+        )
+        self.assertEqual(
+            self.overlapped(mfa_operations, "consume_challenge", "finish"),
+            (self.signed_in(), EXPIRED),
+        )
+        with self.Session() as db:
+            self.assertEqual(db.query(MfaChallenge).count(), 0)
+        # The code cannot start another sign-in either.
+        self.client.cookies.clear()
+        self.login()
+        self.assertEqual(outcome(self.post("verify-code", code)), INVALID_CODE)
 
     def test_recovery_is_single_use(self):
         self.enrol()
